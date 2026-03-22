@@ -1,4 +1,4 @@
-# Pioneer 3-AT — Autonomous Rover (Aleph Hackathon 2026)
+# PathFinder — Autonomous Rover (Aleph Hackathon 2026)
 
 Autonomous sample-collection rover simulated in Webots R2025a.
 Robot: **Pioneer 3-AT** (4WD all-terrain) with LIDAR, GPS, and InertialUnit.

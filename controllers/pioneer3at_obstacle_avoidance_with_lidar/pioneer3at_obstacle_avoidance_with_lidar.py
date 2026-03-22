@@ -152,7 +152,7 @@ randomize_obstacles()
 place_rug_random()
 
 print("=" * 50, flush=True)
-print("  PIONEER 3-AT AUTONOMOUS ROVER", flush=True)
+print("  PATHFINDER — AUTONOMOUS ROVER", flush=True)
 print("=" * 50, flush=True)
 print("  Keybindings:", flush=True)
 print("    T — reveal target location (demo shortcut)", flush=True)
