@@ -402,6 +402,22 @@ DEF EXTRACTION_RUG Solid {
   ]
   name "extraction_rug"
 }
+DEF BASE_RUG Solid {
+  translation -25 -25 0.01
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.8 0.1 0.1
+        roughness 0.9
+        metalness 0
+      }
+      geometry Box {
+        size 1.5 1.5 0.02
+      }
+    }
+  ]
+  name "base_rug"
+}
 DEF PIONEER_3AT Pioneer3at {
   rotation 0 0 1 -0.25
   supervisor TRUE
@@ -442,6 +458,8 @@ DEF PIONEER_3AT Pioneer3at {
         1 0 0
         0 1 0
         1 1 0
+        0 0.5 1
+        1 1 1
       ]
     }
   ]
