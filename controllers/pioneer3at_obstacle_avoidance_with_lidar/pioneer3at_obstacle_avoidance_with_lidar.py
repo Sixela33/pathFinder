@@ -54,6 +54,7 @@ back_right_wheel = robot.getDevice("back right wheel")
 gps = robot.getDevice("gps")
 inertial_unit = robot.getDevice("inertial unit")
 keyboard = robot.getKeyboard()
+status_led = robot.getDevice("status_led")
 
 # --- init LIDAR ---
 lms291.enable(TIME_STEP)
@@ -93,6 +94,8 @@ for wheel in [front_left_wheel, front_right_wheel, back_left_wheel, back_right_w
 
 goal_reached = False
 step_count = 0
+sample_wait_end = 0   # step at which the "extracting" pause ends
+SAMPLE_WAIT_STEPS = int(10_000 / TIME_STEP)  # 10 seconds worth of steps
 
 # --- control loop ---
 while robot.step(TIME_STEP) != -1:
@@ -123,13 +126,24 @@ while robot.step(TIME_STEP) != -1:
     if distance_to_goal < GOAL_THRESHOLD:
         if not goal_reached:
             goal_reached = True
-            print(f"[GPS] EXTRACTION_RUG reached! Teleporting rug to new position...", flush=True)
-            # Teleport the rug to a random spot in the arena
+            sample_wait_end = step_count + SAMPLE_WAIT_STEPS
+            # LEVEL 3 — Goal reached: YELLOW LED, stop wheels
+            status_led.set(3)  # yellow
+            for wheel in [front_left_wheel, front_right_wheel, back_left_wheel, back_right_wheel]:
+                wheel.setVelocity(0.0)
+            print(f"[GPS] EXTRACTION_RUG reached! Extracting sample for 10 s...", flush=True)
+        
+    if step_count < sample_wait_end:
+        # Still waiting — keep stopped
+        continue
+
+        if goal_reached:
+            # Wait finished — move rug and resume
+            goal_reached = False
             GOAL_X = random.uniform(-20.0, 20.0)
             GOAL_Y = random.uniform(-20.0, 20.0)
             rug_node.getField('translation').setSFVec3f([GOAL_X, GOAL_Y, 0.01])
-            goal_reached = False  # immediately start heading to the new position
-            print(f"[RUG] New target at ({GOAL_X:.2f}, {GOAL_Y:.2f})", flush=True)
+            print(f"[RUG] Sample extracted! New target at ({GOAL_X:.2f}, {GOAL_Y:.2f})", flush=True)
         continue
 
     # ── Yaw from InertialUnit (radians, standard atan2 convention: 0=east, CCW+) ──
@@ -156,18 +170,20 @@ while robot.step(TIME_STEP) != -1:
     obstacle = left_obstacle + right_obstacle
 
     if obstacle > OBSTACLE_THRESHOLD and distance_to_goal > 4.0:
-        # Braitenberg obstacle avoidance (only when far from goal)
+        # Braitenberg obstacle avoidance: RED LED
         speed_factor = (1.0 - DECREASE_FACTOR * obstacle) * MAX_SPEED / obstacle
         front_left_speed = speed_factor * left_obstacle
         front_right_speed = speed_factor * right_obstacle
+        status_led.set(1)   # red
     else:
-        # GPS heading control (same formula as dumbRoomba _goto_motor_step):
+        # GPS navigation: heading control, GREEN LED
         # err > 0: goal CCW (left) → right wheel faster → turns left
         # err < 0: goal CW (right) → left wheel faster → turns right
         front_left_speed = CRUISING_SPEED - HEADING_GAIN * angle_error
         front_right_speed = CRUISING_SPEED + HEADING_GAIN * angle_error
         front_left_speed = max(-MAX_SPEED, min(MAX_SPEED, front_left_speed))
         front_right_speed = max(-MAX_SPEED, min(MAX_SPEED, front_right_speed))
+        status_led.set(2)   # green
 
     back_left_speed = BACK_SLOWDOWN * front_left_speed
     back_right_speed = BACK_SLOWDOWN * front_right_speed

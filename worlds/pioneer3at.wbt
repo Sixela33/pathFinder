@@ -422,5 +422,27 @@ DEF PIONEER_3AT Pioneer3at {
       translation 0 0 0.35
       name "inertial unit"
     }
+    LED {
+      translation -0.2 0 0.4
+      children [
+        Shape {
+          appearance Appearance {
+            material Material {
+              diffuseColor 0 0 0
+              shininess 0.5
+            }
+          }
+          geometry Sphere {
+            radius 0.05
+          }
+        }
+      ]
+      name "status_led"
+      color [
+        1 0 0
+        0 1 0
+        1 1 0
+      ]
+    }
   ]
 }
