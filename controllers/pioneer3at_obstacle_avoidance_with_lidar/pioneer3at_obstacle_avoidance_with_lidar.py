@@ -69,8 +69,22 @@ gps.enable(TIME_STEP)
 inertial_unit.enable(TIME_STEP)
 keyboard.enable(TIME_STEP)
 
-# --- supervisor node handle (for teleporting) ---
+# --- supervisor node handles ---
 robot_node = robot.getSelf()
+rug_node = robot.getFromDef("EXTRACTION_RUG")
+obstacle_nodes = [robot.getFromDef(f"OBSTACLE_{i}") for i in range(1, 41)]
+
+
+def randomize_obstacles():
+    for node in obstacle_nodes:
+        if node is not None:
+            ox = random.uniform(-27.0, 27.0)
+            oy = random.uniform(-27.0, 27.0)
+            node.getField('translation').setSFVec3f([ox, oy, 1.0])
+
+
+# Randomize obstacle positions at startup
+randomize_obstacles()
 
 # --- init motors (velocity mode) ---
 for wheel in [front_left_wheel, front_right_wheel, back_left_wheel, back_right_wheel]:
@@ -93,6 +107,7 @@ while robot.step(TIME_STEP) != -1:
         spawn_angle = random.uniform(-math.pi, math.pi)
         robot_node.getField('translation').setSFVec3f([spawn_x, spawn_y, 0.1])
         robot_node.getField('rotation').setSFRotation([0, 0, 1, spawn_angle])
+        randomize_obstacles()
         goal_reached = False
         print(f"[SPAWN] Teleported to ({spawn_x:.2f}, {spawn_y:.2f}) angle={math.degrees(spawn_angle):.1f}°", flush=True)
 
@@ -107,10 +122,14 @@ while robot.step(TIME_STEP) != -1:
 
     if distance_to_goal < GOAL_THRESHOLD:
         if not goal_reached:
-            print(f"[GPS] EXTRACTION_RUG reached! dist={distance_to_goal:.2f} m — stopping.", flush=True)
             goal_reached = True
-        for wheel in [front_left_wheel, front_right_wheel, back_left_wheel, back_right_wheel]:
-            wheel.setVelocity(0.0)
+            print(f"[GPS] EXTRACTION_RUG reached! Teleporting rug to new position...", flush=True)
+            # Teleport the rug to a random spot in the arena
+            GOAL_X = random.uniform(-20.0, 20.0)
+            GOAL_Y = random.uniform(-20.0, 20.0)
+            rug_node.getField('translation').setSFVec3f([GOAL_X, GOAL_Y, 0.01])
+            goal_reached = False  # immediately start heading to the new position
+            print(f"[RUG] New target at ({GOAL_X:.2f}, {GOAL_Y:.2f})", flush=True)
         continue
 
     # ── Yaw from InertialUnit (radians, standard atan2 convention: 0=east, CCW+) ──
@@ -136,9 +155,6 @@ while robot.step(TIME_STEP) != -1:
 
     obstacle = left_obstacle + right_obstacle
 
-    # ── Speed calculation ─────────────────────────────────────────────────
-    approach_speed = min(CRUISING_SPEED, max(0.5, distance_to_goal * 1.2))
-
     if obstacle > OBSTACLE_THRESHOLD and distance_to_goal > 4.0:
         # Braitenberg obstacle avoidance (only when far from goal)
         speed_factor = (1.0 - DECREASE_FACTOR * obstacle) * MAX_SPEED / obstacle
@@ -148,8 +164,8 @@ while robot.step(TIME_STEP) != -1:
         # GPS heading control (same formula as dumbRoomba _goto_motor_step):
         # err > 0: goal CCW (left) → right wheel faster → turns left
         # err < 0: goal CW (right) → left wheel faster → turns right
-        front_left_speed = approach_speed - HEADING_GAIN * angle_error
-        front_right_speed = approach_speed + HEADING_GAIN * angle_error
+        front_left_speed = CRUISING_SPEED - HEADING_GAIN * angle_error
+        front_right_speed = CRUISING_SPEED + HEADING_GAIN * angle_error
         front_left_speed = max(-MAX_SPEED, min(MAX_SPEED, front_left_speed))
         front_right_speed = max(-MAX_SPEED, min(MAX_SPEED, front_right_speed))
 
