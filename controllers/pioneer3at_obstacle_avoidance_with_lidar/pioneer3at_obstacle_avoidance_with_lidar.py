@@ -12,9 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Description: Example of Sick LMS 291.
-#              The velocity of each wheel is set
-#              according to a Braitenberg-like algorithm which takes the values returned by the Sick as input.
+# Description: Pioneer3 AT navigates toward the EXTRACTION_RUG using GPS + InertialUnit.
+#              Obstacle avoidance (Braitenberg/LIDAR) only outside 4 m from goal;
+#              pure GPS heading control is used for the final approach.
 
 import math
 from controller import Robot
@@ -26,6 +26,17 @@ OBSTACLE_THRESHOLD = 0.1
 DECREASE_FACTOR = 0.9
 BACK_SLOWDOWN = 0.9
 
+# EXTRACTION_RUG world coordinates (translation 3.5 4 0.01 → x=3.5, y=4.0)
+GOAL_X = 3.5
+GOAL_Y = 4.0
+GOAL_THRESHOLD = 0.5   # metres
+HEADING_GAIN = 3.0     # proportional gain for heading correction
+
+
+def wrap_pi(a):
+    """Normalise angle to (−π, π]."""
+    return (a + math.pi) % (2.0 * math.pi) - math.pi
+
 
 def gaussian(x, mu, sigma):
     return (1.0 / (sigma * math.sqrt(2.0 * math.pi))) * math.exp(-((x - mu) ** 2) / (2 * sigma ** 2))
@@ -33,39 +44,69 @@ def gaussian(x, mu, sigma):
 
 robot = Robot()
 
-# get devices
+# --- devices ---
 lms291 = robot.getDevice("Sick LMS 291")
 front_left_wheel = robot.getDevice("front left wheel")
 front_right_wheel = robot.getDevice("front right wheel")
 back_left_wheel = robot.getDevice("back left wheel")
 back_right_wheel = robot.getDevice("back right wheel")
+gps = robot.getDevice("gps")
+inertial_unit = robot.getDevice("inertial unit")
 
-# init lms291
+# --- init LIDAR ---
 lms291.enable(TIME_STEP)
 lms291_width = lms291.getHorizontalResolution()
 half_width = lms291_width // 2
 max_range = lms291.getMaxRange()
-range_threshold = max_range / 20.0
+range_threshold = max_range / 40.0  # react to obstacles within ~2 m
 
-# init braitenberg coefficients
 braitenberg_coefficients = [gaussian(i, half_width, lms291_width / 5) for i in range(lms291_width)]
 
-# init motors (velocity mode)
-front_left_wheel.setPosition(float("inf"))
-front_right_wheel.setPosition(float("inf"))
-back_left_wheel.setPosition(float("inf"))
-back_right_wheel.setPosition(float("inf"))
+# --- init GPS & InertialUnit ---
+gps.enable(TIME_STEP)
+inertial_unit.enable(TIME_STEP)
 
-# init speed for each wheel
-front_left_wheel.setVelocity(0.0)
-front_right_wheel.setVelocity(0.0)
-back_left_wheel.setVelocity(0.0)
-back_right_wheel.setVelocity(0.0)
+# --- init motors (velocity mode) ---
+for wheel in [front_left_wheel, front_right_wheel, back_left_wheel, back_right_wheel]:
+    wheel.setPosition(float("inf"))
+    wheel.setVelocity(0.0)
 
-# control loop
+goal_reached = False
+step_count = 0
+
+# --- control loop ---
 while robot.step(TIME_STEP) != -1:
-    lms291_values = lms291.getRangeImage()
 
+    step_count += 1
+
+    # ── GPS: position and distance to goal ───────────────────────────────
+    gps_values = gps.getValues()
+    robot_x = gps_values[0]
+    robot_y = gps_values[1]
+
+    dx = GOAL_X - robot_x
+    dy = GOAL_Y - robot_y
+    distance_to_goal = math.sqrt(dx * dx + dy * dy)
+
+    if distance_to_goal < GOAL_THRESHOLD:
+        if not goal_reached:
+            print(f"[GPS] EXTRACTION_RUG reached! dist={distance_to_goal:.2f} m — stopping.", flush=True)
+            goal_reached = True
+        for wheel in [front_left_wheel, front_right_wheel, back_left_wheel, back_right_wheel]:
+            wheel.setVelocity(0.0)
+        continue
+
+    # ── Yaw from InertialUnit (radians, standard atan2 convention: 0=east, CCW+) ──
+    yaw = inertial_unit.getRollPitchYaw()[2]
+
+    # ── Desired heading toward goal (same convention as yaw) ─────────────
+    heading_des = math.atan2(dy, dx)
+
+    # ── Signed heading error normalised to (−π, π] ───────────────────────
+    angle_error = wrap_pi(heading_des - yaw)
+
+    # ── LIDAR obstacle detection ──────────────────────────────────────────
+    lms291_values = lms291.getRangeImage()
     left_obstacle = 0.0
     right_obstacle = 0.0
 
@@ -78,19 +119,33 @@ while robot.step(TIME_STEP) != -1:
 
     obstacle = left_obstacle + right_obstacle
 
-    if obstacle > OBSTACLE_THRESHOLD:
+    # ── Speed calculation ─────────────────────────────────────────────────
+    approach_speed = min(CRUISING_SPEED, max(0.5, distance_to_goal * 1.2))
+
+    if obstacle > OBSTACLE_THRESHOLD and distance_to_goal > 4.0:
+        # Braitenberg obstacle avoidance (only when far from goal)
         speed_factor = (1.0 - DECREASE_FACTOR * obstacle) * MAX_SPEED / obstacle
         front_left_speed = speed_factor * left_obstacle
         front_right_speed = speed_factor * right_obstacle
-        back_left_speed = BACK_SLOWDOWN * front_left_speed
-        back_right_speed = BACK_SLOWDOWN * front_right_speed
     else:
-        front_left_speed = CRUISING_SPEED
-        front_right_speed = CRUISING_SPEED
-        back_left_speed = CRUISING_SPEED
-        back_right_speed = CRUISING_SPEED
+        # GPS heading control (same formula as dumbRoomba _goto_motor_step):
+        # err > 0: goal CCW (left) → right wheel faster → turns left
+        # err < 0: goal CW (right) → left wheel faster → turns right
+        front_left_speed = approach_speed - HEADING_GAIN * angle_error
+        front_right_speed = approach_speed + HEADING_GAIN * angle_error
+        front_left_speed = max(-MAX_SPEED, min(MAX_SPEED, front_left_speed))
+        front_right_speed = max(-MAX_SPEED, min(MAX_SPEED, front_right_speed))
+
+    back_left_speed = BACK_SLOWDOWN * front_left_speed
+    back_right_speed = BACK_SLOWDOWN * front_right_speed
 
     front_left_wheel.setVelocity(front_left_speed)
     front_right_wheel.setVelocity(front_right_speed)
     back_left_wheel.setVelocity(back_left_speed)
     back_right_wheel.setVelocity(back_right_speed)
+
+    if step_count % 50 == 0:
+        avoid_str = f" [OBS={obstacle:.3f}]" if obstacle > OBSTACLE_THRESHOLD else ""
+        print(f"[NAV] pos=({robot_x:.2f},{robot_y:.2f}) dist={distance_to_goal:.2f}m "
+              f"yaw={math.degrees(yaw):.1f}° des={math.degrees(heading_des):.1f}° "
+              f"err={math.degrees(angle_error):.1f}°{avoid_str}", flush=True)

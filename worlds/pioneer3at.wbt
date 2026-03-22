@@ -401,9 +401,6 @@ DEF EXTRACTION_RUG Solid {
     }
   ]
   name "extraction_rug"
-  boundingObject Box {
-    size 0.8 0.8 0.2
-  }
 }
 DEF PIONEER_3AT Pioneer3at {
   rotation 0 0 1 -0.25
@@ -419,6 +416,10 @@ DEF PIONEER_3AT Pioneer3at {
     Compass {
       translation 0 0 0.35
       name "compass"
+    }
+    InertialUnit {
+      translation 0 0 0.35
+      name "inertial unit"
     }
   ]
 }
