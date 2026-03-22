@@ -404,6 +404,7 @@ DEF EXTRACTION_RUG Solid {
 }
 DEF PIONEER_3AT Pioneer3at {
   rotation 0 0 1 -0.25
+  supervisor TRUE
   controller "pioneer3at_obstacle_avoidance_with_lidar"
   extensionSlot [
     SickLms291 {

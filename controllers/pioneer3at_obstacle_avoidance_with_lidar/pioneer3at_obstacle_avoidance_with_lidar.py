@@ -17,7 +17,8 @@
 #              pure GPS heading control is used for the final approach.
 
 import math
-from controller import Robot
+import random
+from controller import Supervisor as Robot
 
 TIME_STEP = 32
 MAX_SPEED = 6.4
@@ -52,6 +53,7 @@ back_left_wheel = robot.getDevice("back left wheel")
 back_right_wheel = robot.getDevice("back right wheel")
 gps = robot.getDevice("gps")
 inertial_unit = robot.getDevice("inertial unit")
+keyboard = robot.getKeyboard()
 
 # --- init LIDAR ---
 lms291.enable(TIME_STEP)
@@ -62,9 +64,13 @@ range_threshold = max_range / 40.0  # react to obstacles within ~2 m
 
 braitenberg_coefficients = [gaussian(i, half_width, lms291_width / 5) for i in range(lms291_width)]
 
-# --- init GPS & InertialUnit ---
+# --- init GPS, InertialUnit & Keyboard ---
 gps.enable(TIME_STEP)
 inertial_unit.enable(TIME_STEP)
+keyboard.enable(TIME_STEP)
+
+# --- supervisor node handle (for teleporting) ---
+robot_node = robot.getSelf()
 
 # --- init motors (velocity mode) ---
 for wheel in [front_left_wheel, front_right_wheel, back_left_wheel, back_right_wheel]:
@@ -78,6 +84,17 @@ step_count = 0
 while robot.step(TIME_STEP) != -1:
 
     step_count += 1
+
+    # ── Keyboard: R = teleport to random position ─────────────────────────
+    key = keyboard.getKey()
+    if key == ord('R'):
+        spawn_x = random.uniform(-25.0, 25.0)
+        spawn_y = random.uniform(-25.0, 25.0)
+        spawn_angle = random.uniform(-math.pi, math.pi)
+        robot_node.getField('translation').setSFVec3f([spawn_x, spawn_y, 0.1])
+        robot_node.getField('rotation').setSFRotation([0, 0, 1, spawn_angle])
+        goal_reached = False
+        print(f"[SPAWN] Teleported to ({spawn_x:.2f}, {spawn_y:.2f}) angle={math.degrees(spawn_angle):.1f}°", flush=True)
 
     # ── GPS: position and distance to goal ───────────────────────────────
     gps_values = gps.getValues()
